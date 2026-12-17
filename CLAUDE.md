@@ -1,7 +1,7 @@
 # stackchan-cli
 
 M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）を操作する CLI を作るプロジェクト。
-本ファイルは **調査ログ / 意思決定記録** であり、方向性確定後に「実装ガイド」へ更新する。
+本ファイルは **調査ログ / 意思決定記録** である。
 
 > 公開用に `<device-mac>` / `<PC-LAN-IP>` / `%USERPROFILE%` 等のプレースホルダを使用。
 > この環境固有の実値は **git 管理外の `ENVIRONMENT.local.md`** に記録（公開しない）。
@@ -81,7 +81,7 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
 | **B** 公式サーバ自前ホスト | OSS `server/` を LAN で建て、デバイスを向け替え、CLI は client 役 | LAN完結・OSSで堅い・MsgType明快 | サーバ構築重い／**デバイス向け替え手段（再フラッシュ/DNS）未確定** |
 | **C** stackchan-mcp 独自ファーム | 別ファーム書込み+自前WSサーバ+MCP | プロトコル明快・CLI最易 | 市販AI/AVATAR機能を失う |
 
-現状の方向性: **未決（調査継続中）**。
+→ **Plan C に決定**（「方針決定（確定）」）。
 
 ### 追加判明（重要）: この機種の AI 実体は xiaozhi(虾哥)
 - 公式アプリに「MCP」メニューがあり、コピー可能な「Access point address」=
@@ -162,9 +162,7 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
     LAN のデバイスから WSL 内リスナーへ届かない（`netsh interface portproxy` + firewall が必要）。
     Windows ネイティブ実行ならこの面倒が無い。
   - Go CLI は gateway を**子プロセス起動**するので、CLI も同じ Windows ホストで動かす。
-- 開発もこの WSL ではなく **Windows ホストの Claude Code セッション**で行う方針。
-  - 本 CLAUDE.md(WSL: /home/kan/stackchan-cli) を Windows 側 project へ持ち越すこと。
-    （WSL から Windows は `/mnt/c/...`、Windows から WSL は `\\wsl$\...` で相互参照可）
+- 開発は WSL ではなく **Windows ホストの Claude Code セッション**で行う。
 
 ## CLI 実装方針（確定: Go）
 - 言語 **Go**（単一バイナリ配布しやすい）。gateway を stdio で叩く **MCP クライアント**。
@@ -211,10 +209,10 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
   `initialize` → `notifications/initialized` → `tools/list` → `tools/call get_status`。
 - 結果:
   - `initialize` OK（`protocolVersion: 2024-11-05`, serverInfo.name=stackchan-mcp）。
-  - `tools/list` OK = **静的ハードコード一覧（デバイス接続に非依存）**。後述 `docs/gateway-tools.md` に保存。
+  - `tools/list` OK = **静的ハードコード一覧（デバイス接続に非依存）**。後述 `docs/gateway-tools.json` に保存。
   - `get_status` OK = `{"connected": false, "device_id": null, "tools_count": 0}`（**gateway ローカル完結**）。
-- ⇒ **B(Go CLI) は実機前に `initialize`/`tools/list`/`get_status` まで完全検証可能**（既知の朗報を実証）。
-  実機(A)が要るのは `move_head` 等の実 `tools/call`（未接続だと `"No ESP32 device connected"`）。
+- ⇒ **Go CLI は実機前に `initialize`/`tools/list`/`get_status` まで完全検証可能**（既知の朗報を実証）。
+  実機が要るのは `move_head` 等の実 `tools/call`（未接続だと `"No ESP32 device connected"`）。
 
 ### 落とし穴（v0.8.0 実測）
 - **`--no-mdns` フラグは存在しない**（usage は `-h` / `-V` / `--check` のみ）。README は古い。
@@ -238,10 +236,10 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
 - env: `STACKCHAN_TOKEN`(必須) / `VISION_HOST`(take_photo用, 未設定だと 127.0.0.1 で実機から到達不可) /
   `VISION_URL` `VISION_TOKEN`(任意)。
 
-## Plan B 実装ログ（Go CLI・2026-06-02・stage-1 one-shot 完了）
+## Go CLI 実装ログ（2026-06-02・stage-1 one-shot 完了）
 
 ### 構成
-- `go.mod`: module `stackchan-cli`（go1.26.3）。**依存ゼロ**（標準ライブラリのみ）。
+- `go.mod`: module `stackchan-cli`。依存は `chzyer/readline` と `golang.org/x/sys`（Go の版は `go.mod` を見る）。
 - `internal/mcp/client.go`: stdio MCP クライアント。gateway を子プロセス起動し、
   newline-delimited JSON-RPC 2.0 を stdin/stdout で送受信。バックグラウンドの
   read loop が id でレスポンスを突合（20s タイムアウト）。`Initialize` /
@@ -259,20 +257,19 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
 - `stackchan-cli.exe tools` → 23 ツールを列挙（gateway の静的一覧と一致）。
 - `stackchan-cli.exe move-head ...`（未接続）→ gateway が
   `{"error": "No ESP32 device connected..."}` を返す。
-- ⇒ **stdio MCP プラミングは実機前に完全動作**。残りは A 後の実 `tools/call`。
+- ⇒ **stdio MCP プラミングは実機前に完全動作**。残りは実機での実 `tools/call`。
 
-### 既知の制限 / TODO（実機後 or stage-2 で対応）
+### 既知の制限
 - gateway はデバイス未接続エラーを **`isError:false`** で返すため CLI の exit code は 0。
   実運用では「connected:false なら非0」等のハンドリングを検討（現状は生レスポンス表示）。
-- stage-2: REPL 常駐 / stage-3: daemon + ローカル IPC で one-shot 高速化（CLAUDE.md 既定方針）。
-- `say`/`listen` は gateway 側に TTS/STT extra を入れるまでエラー（B の問題ではない）。
 
 ## ファーム書き換え手順（Windows）
 
 ### 前提
-- 対象ボード: **CoreS3 (ESP32-S3)**。USB-C ケーブルで PC と接続（**ベース(底面)側のポート推奨**）。
-- COM ポートが出ない場合は CP210x / CH9102 等の USB シリアルドライバを入れる（M5 のダウンロードページ）。
-- **CoreS3 ダウンロードモード**: リセットボタンを約2秒長押し→内部の緑LED点灯で離す→書込待機。
+- 対象ボード: **CoreS3 (ESP32-S3)**。所有機の USB は ESP32-S3 のネイティブ USB（USB-Serial/JTAG）で、
+  CP210x / CH9102 のドライバは要らない（下の「実機の書き込みの実測ログ」）。
+- 書き込みは esptool の `--before default-reset` で自動的にダウンロードモードへ入る（ボタン操作は不要。
+  「Plan C 実機接続・制御 成功ログ」の 1.）。
 
 ### 純正に戻せる安心材料
 - **M5Burner** で StackChan を検索→Download→Burn すれば**いつでも出荷時(公式AI)ファームに復元可能**。
@@ -291,7 +288,7 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
   `docker run --rm -v $PWD:/project -w /project espressif/idf:v5.5.2 python ./scripts/release.py stackchan`
   → `releases/v*_stackchan.zip`。
 
-### Plan A 実機書込み実測ログ（2026-06-02・所有機で実施・成功）
+### 実機の書き込みの実測ログ（2026-06-02・所有機で実施・成功）
 - **所有機の USB は ESP32-S3 ネイティブ USB（VID 303A / PID 1001, USB mode=USB-Serial/JTAG）**。
   CH9102 ブリッジは介さない。MAC `<device-mac>`、Flash **16MB**、ESP32-S3 rev v0.2。
   ⇒ CLAUDE.md 旧記述「CH9102/CP210x ドライバ」「ベース側ポート」は所有機には当てはまらない。
@@ -349,7 +346,7 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
 - 実制御成功: `stackchan-cli avatar happy` → `{"face":"happy","ok":true}`、
   `stackchan-cli all-leds --r 0 --g 0 --b 255` → `{"available":true,"ok":true}`（顔・LED が実際に変化）。
 
-### one-shot の弱点（要 stage-2/3）
+### one-shot の弱点（stage-2/3 で解消）
 - gateway を毎回起動/終了するため、**コマンド毎にデバイスが再接続するまで待つ**（リトライ間隔が長く 30s では不足、
   **device コマンドは接続を最大90sポーリングしてから tool 実行**するよう CLI 実装済み `waitConnected`）。
 - 体感を上げるには **常駐 gateway（stage-2 REPL / stage-3 daemon+IPC）**が本筋。one-shot は「起動→90s待ち→実行」で遅い。
@@ -363,7 +360,7 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
   シェル風 `tokenize` でクォート対応（`say "..."`, `call <tool> --json '{...}'`）。FlagSet は ContinueOnError（REPL で os.Exit させない）。
 - 実機確認: REPL に status→avatar happy→all-leds→move-head→avatar idle を流し込み、
   **デバイス接続を維持したまま全コマンド即応答**（90s 再接続待ちが消えた）。
-- 残: stage-3 daemon + ローカル IPC（バックグラウンド常駐で one-shot コマンドも高速化）。
+- stage-3 daemon + ローカル IPC で one-shot コマンドも高速化した（「stage-3 daemon + タッチ反応log」）。
 
 ### avatar が画面に出ない（プリビルド firmware の仕様・実機確認）
 - 症状: `avatar <face>`（`off` 含む）は `ok:true` を返すが**画面に変化なし**。move-head / LED は正常。
@@ -389,24 +386,14 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
 ## stage-3 daemon + タッチ反応log（2026-06-02・成功）
 - `daemon.go`: gateway を常駐保持し ①頭部タッチに自動反応 ②`127.0.0.1:8770` の TCP IPC で
   `stackchan-cli <cmd>` を即時転送（**~0.04s**、gateway 再起動・ポート競合なし）。
-- **【旧方式・廃止】** 出力配線: main.go に `var out io.Writer = os.Stdout`。結果 print を `out` 経由に。
-  daemon は `withOutput(w, fn)`（`execMu` で直列化）で out を IPC conn / stderr に切替。
-  → 「2026-10-17 更新log」の「daemon のコマンドの並行実行（#1）」で `cmdEnv` 方式に置き換え済み。
 - 転送: main() の one-shot 経路で `sendToDaemon(os.Args[1:])` を試行→ daemon があれば送信、
   無ければ従来の自前 gateway 起動にフォールバック。`quoteArgs` で空白入り引数を再クォート。
-- **【旧方式・廃止】** 以下のポーリング方式は「2026-10-17 更新log」の通知方式に置き換え済み（`--touch-poll`・`touchWatch` は削除）。
-- タッチ検知: `get_touch_state` を `--touch-poll`(既定150ms) で監視。返り値
-  `{zone0/1/2:bool, raw, last_event, last_event_age_ms}`。**ファームの tap/stroke ラベルは
-  stroke に偏る**ので使わず、`raw>0||zone*` の**接触時間で自前分類**：release≤1s=tap /
-  それ超=stroke、1.8s ホールドで接触中に stroke 発火。2s デバウンス（`touchWatch`）。
-- **実機知見**: ①ヘッドタッチは **zone0/1/2 の特定スポット**に**手のひらで大きく覆う**と発動しやすい
-  （指先のなで/位置ズレだと raw=0 のまま無反応＝センサ自体は正常）。②ファーム分類は stroke 偏重 →
-  接触時間ベースの自前判定で tap/stroke を出し分け可能に。tap 上限は 1s が体感良。
+- タッチ検知と tap / stroke の判定は「2026-10-17 更新log」（通知方式）と「2026-10-25 更新log」（firmware の判定）。
+- **実機知見**: ヘッドタッチは **zone0/1/2 の特定スポット**に**手のひらで大きく覆う**と発動しやすい
+  （指先のなで/位置ズレだと raw=0 のまま無反応＝センサ自体は正常）。
 - 反応は**スクリプト化**: `~/.stackchan/reactions/<gesture>.txt`（初回 daemon 起動で雛形生成）。
   あればその中身を `doSource`/`runLine` で実行（avatar/led/say/sleep 等）、無ければ組み込み既定。
-  **再ビルド不要**で発火時に都度読む。`--reactions <dir>` で場所変更。`reactToGesture`/`seedReactions`。
-- 運用注意: daemon の再起動時は **gateway 子プロセス(8765/8766) が完全に落ちてから**でないと
-  次の gateway が "closed stdout" で失敗する。ポート(8765/8766/8770)空きを確認してから起動。
+  **再ビルド不要**で発火時に都度読む。`--reactions <dir>` で場所変更。`reactToGesture`/`seedScripts`。
 - daemon 稼働中は **one-shot も `repl` も IPC 転送**（共通 `sendToDaemon`）。`repl` は起動時に
   `daemonAvailable()` を見て、あれば各行を転送（`replLoop(remote=true)`）、無ければ自前 gateway。
   ※ readline は非 TTY（パイプ）だと行を読まない＝対話端末でのみ。one-shot のパイプ/スクリプトは従来どおり。
@@ -430,7 +417,7 @@ M5 ｽﾀｯｸﾁｬﾝ（M5Stack 公式 AI デスクトップロボット）�
 
 ## 2026-10-17 更新log（firmware 1.17.0 / gateway 0.18.0・IP変更対応・VOICEVOX自動起動）
 
-> 版と tap / stroke の判定は「2026-10-25 更新log」が最新。上の「stage-3 daemon + タッチ反応log」のポーリング方式、出力配線（`execMu` での直列化）、運用注意（ポート解放待ち）、v1.8.0 前提の記述は本節で置き換え。
+> 版と tap / stroke の判定は「2026-10-25 更新log」が最新。上の節の v1.8.0 前提の記述は本節で置き換え。
 
 ### daemon の常駐方式（repo 外・この PC の設定）
 - タスクスケジューラ `StackchanDaemon`（ログオン時）が
